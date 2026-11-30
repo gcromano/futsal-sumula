@@ -57,6 +57,9 @@ App.telas.interclasse = {
   },
 
   bolinhaTurma(t) {
+    if (t.bandeira && App.util.bandeiraUrl(t.bandeira)) {
+      return `<span class="escudo bandeira" style="width:22px;height:22px">${App.util.bandeiraImg(t.bandeira, '')}</span>`;
+    }
     return `<span class="escudo" style="width:22px;height:22px;background:${t.cor || '#888'};color:${App.util.corTexto(t.cor || '#888')};font-size:.7rem">${App.util.esc((t.nome || '?').charAt(0))}</span>`;
   },
 

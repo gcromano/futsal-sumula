@@ -107,7 +107,7 @@ App.inter = {
     if (!t) return;
     Object.assign(t, dados);
     App.dados.db.times.filter((x) => x.campeonatoId === camp.id && x.turmaId === turmaId)
-      .forEach((x) => { x.nome = t.nome; x.cor = t.cor; });
+      .forEach((x) => { x.nome = t.nome; x.cor = t.cor; if (t.bandeira) x.bandeira = t.bandeira; });
     App.dados.salvar();
   },
 
@@ -178,7 +178,7 @@ App.inter = {
       if (!turma) continue;
       D.db.times.push({
         id: `${cat.id}-${turmaId}`, campeonatoId: camp.id, categoriaId: cat.id, turmaId,
-        nome: turma.nome, cor: turma.cor || '#1f6fd1', escudo: '', bandeira: '',
+        nome: turma.nome, cor: turma.cor || '#1f6fd1', escudo: '', bandeira: turma.bandeira || '',
         tecnico: '', responsavel: '', telefone: '', sorteio: Math.random(), jogadores: [],
       });
       this.sincronizarElenco(camp, turmaId);

@@ -19,7 +19,7 @@
      Mude a VERSAO só se mudar a lista ARQUIVOS abaixo.
    ========================================================= */
 
-const VERSAO = 'futsal-v8';
+const VERSAO = 'futsal-v9';
 const TEMPO_LIMITE_REDE = 4000; // ms: depois disso usa o cache (internet fraca na quadra)
 
 const ARQUIVOS = [
@@ -53,6 +53,13 @@ const ARQUIVOS = [
   './js/telas/interclasse.js',
   // Bandeiras das seleções (flag-icons, licença MIT) — guardadas para funcionar offline
   './icons/bandeiras/ar.svg',
+  './icons/bandeiras/ae.svg',
+  './icons/bandeiras/ao.svg',
+  './icons/bandeiras/cu.svg',
+  './icons/bandeiras/cv.svg',
+  './icons/bandeiras/ie.svg',
+  './icons/bandeiras/za.svg',
+  './icons/bandeiras/gb-sct.svg',
   './icons/bandeiras/at.svg',
   './icons/bandeiras/au.svg',
   './icons/bandeiras/be.svg',

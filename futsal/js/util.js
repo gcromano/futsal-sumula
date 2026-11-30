@@ -82,6 +82,7 @@ App.util = {
     nz: 'Nova Zelândia', pa: 'Panamá', py: 'Paraguai', pe: 'Peru', pl: 'Polônia', pt: 'Portugal',
     gb: 'Reino Unido', cz: 'República Tcheca', ru: 'Rússia', sn: 'Senegal', rs: 'Sérvia', se: 'Suécia',
     ch: 'Suíça', tn: 'Tunísia', tr: 'Turquia', ua: 'Ucrânia', uy: 'Uruguai', ve: 'Venezuela',
+    ae: 'Emirados Árabes', ao: 'Angola', cu: 'Cuba', cv: 'Cabo Verde', ie: 'Irlanda', za: 'África do Sul', 'gb-sct': 'Escócia',
   },
 
   /**
