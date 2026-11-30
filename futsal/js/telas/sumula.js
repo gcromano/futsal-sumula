@@ -67,6 +67,105 @@ App.telas.sumula = {
      DESENHO DA TELA
      ======================================================= */
   render(jogoId) {
+    // (antes de desenhar: a tela cria a súmula vazia na memória)
+    const j = App.dados.jogo(jogoId);
+    const naoComecou = !!j && (!j.sumula || j.status === 'agendado');
+    this.renderTela(jogoId);
+    this.escalacao(jogoId, naoComecou);
+  },
+
+  /* =======================================================
+     ESCALAÇÃO: quem joga esta partida (vale para todos os esportes)
+     jogo.escalacao = { casa: [ids] | null, fora: [ids] | null }
+     ======================================================= */
+  escalacao(jogoId, naoComecou) {
+    const D = App.dados;
+    const jogo = D.jogo(jogoId);
+    if (!jogo || jogo.bye || jogo.placarRapido) return;
+    const { camp } = D.categoria(jogo.categoriaId);
+    if (!camp || !App.podeEditar(camp)) return;
+    const casa = D.time(jogo.casaId);
+    const fora = D.time(jogo.foraId);
+    if (!casa || !fora) return;
+    const temElenco = (casa.jogadores || []).length || (fora.jogadores || []).length;
+    if (!temElenco) return;
+    const encerrado = jogo.status === 'encerrado';
+    const esc = jogo.escalacao || {};
+    const qtd = (lado, t) => (Array.isArray(esc[lado]) && esc[lado].length ? `${esc[lado].length} escalados` : `elenco todo (${(t.jogadores || []).length})`);
+    const main = App.main();
+    if (main && !encerrado && !document.getElementById('barra-escalacao')) {
+      main.insertAdjacentHTML('afterbegin', `<div class="cartao so-admin" id="barra-escalacao" style="padding:8px 12px">
+        <div class="linha-entre"><span class="suave">👥 ${App.util.esc(casa.nome)}: ${qtd('casa', casa)} · ${App.util.esc(fora.nome)}: ${qtd('fora', fora)}</span>
+        <button class="btn btn-pequeno" id="btn-escalacao">Escalação</button></div></div>`);
+      document.getElementById('btn-escalacao').onclick = () => this.abrirEscalacao(jogo.id);
+    }
+    // Primeira vez que o admin abre a súmula de um jogo que ainda não começou: pede a escalação
+    if (!encerrado && naoComecou && !jogo.escalacao && !this.perguntouEscalacao.has(jogo.id)) {
+      this.perguntouEscalacao.add(jogo.id);
+      setTimeout(() => this.abrirEscalacao(jogo.id), 50);
+    }
+  },
+  perguntouEscalacao: new Set(),
+
+  /** Janela para marcar quem joga (por time). */
+  abrirEscalacao(jogoId) {
+    const D = App.dados;
+    const U = App.util;
+    const jogo = D.jogo(jogoId);
+    if (!jogo) return;
+    const casa = D.time(jogo.casaId);
+    const fora = D.time(jogo.foraId);
+    const esc = jogo.escalacao || {};
+    const marcados = (lado) => new Set(Array.isArray(esc[lado]) ? esc[lado] : []);
+    const bloco = (lado, t) => {
+      const m = marcados(lado);
+      const lista = (t.jogadores || []).slice().sort((a, b) => Number(a.numero) - Number(b.numero) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+      return `<div style="margin-bottom:12px"><div class="linha-entre"><b>${U.esc(t.nome)}</b>
+        <span><button type="button" class="btn btn-pequeno" data-todos="${lado}">Todos</button> <button type="button" class="btn btn-pequeno" data-nenhum="${lado}">Nenhum</button></span></div>
+        ${lista.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:2px 10px;margin-top:6px">
+          ${lista.map((p) => `<label class="check" style="margin:0"><input type="checkbox" data-lado="${lado}" value="${p.id}" ${m.has(p.id) ? 'checked' : ''}> <b>${U.esc(p.numero)}</b> ${U.esc(p.nome)}</label>`).join('')}</div>`
+          : '<p class="suave">Sem jogadores no elenco.</p>'}</div>`;
+    };
+    U.modal({
+      titulo: '👥 Escalação do jogo',
+      html: `<p class="suave" style="margin-top:0">Marque quem joga esta partida. A súmula mostra só os marcados. Time sem ninguém marcado usa o elenco todo.</p>
+        ${bloco('casa', casa)}${bloco('fora', fora)}`,
+      aoAbrir: (m) => {
+        m.el.querySelectorAll('[data-todos],[data-nenhum]').forEach((b) => {
+          b.onclick = () => {
+            const lado = b.dataset.todos || b.dataset.nenhum;
+            m.el.querySelectorAll(`input[data-lado="${lado}"]`).forEach((c) => { c.checked = !!b.dataset.todos; });
+          };
+        });
+      },
+      botoes: [
+        { texto: 'Usar elenco todo', acao: () => { this.gravarEscalacao(jogo, null, null); } },
+        {
+          texto: 'Salvar escalação', classe: 'btn-primario',
+          acao: () => {
+            const ler = (lado) => [...document.querySelectorAll(`.modal input[data-lado="${lado}"]:checked, input[data-lado="${lado}"]:checked`)].map((c) => c.value);
+            const uniq = (a) => [...new Set(a)];
+            this.gravarEscalacao(jogo, uniq(ler('casa')), uniq(ler('fora')));
+          },
+        },
+      ],
+    });
+  },
+
+  gravarEscalacao(jogo, casaIds, foraIds) {
+    jogo.escalacao = { casa: casaIds && casaIds.length ? casaIds : null, fora: foraIds && foraIds.length ? foraIds : null };
+    // A tela cria uma súmula vazia só na memória; não grava ela junto (o jogo continua "não começou")
+    const s = jogo.sumula;
+    const vazia = s && jogo.status === 'agendado' && !(s.eventos || []).length && !(s.lances || []).length && !(s.penaltis || []).length
+      && !(s.cronometro && (s.cronometro.acumuladoMs || s.cronometro.iniciadoEm))
+      && !['arbitro1', 'arbitro2', 'mesario', 'anotador', 'cronometrista', 'observacoes'].some((k) => s[k]);
+    if (vazia) delete jogo.sumula;
+    App.dados.salvar();
+    App.util.toast('Escalação salva!', 'ok');
+    setTimeout(() => App.render(), 0);
+  },
+
+  renderTela(jogoId) {
     const D = App.dados;
     const U = App.util;
     const R = App.regras;
@@ -79,8 +178,8 @@ App.telas.sumula = {
     this.pode = App.podeEditar(camp);
     App.leitura(!this.pode);
 
-    const casa = D.time(jogo.casaId);
-    const fora = D.time(jogo.foraId);
+    const casa = R.timeNoJogo(jogo, jogo.casaId);
+    const fora = R.timeNoJogo(jogo, jogo.foraId);
     if (jogo.bye || !casa || !fora) {
       App.main().innerHTML = `<div class="cartao vazio">Este jogo ainda não tem os dois times definidos.<br>
         <span class="suave">${U.esc(R.textoOrigem(jogo.origemCasa, cat.id))} × ${U.esc(R.textoOrigem(jogo.origemFora, cat.id))}</span></div>`;
@@ -477,8 +576,8 @@ App.telas.sumula = {
     const D = App.dados;
     const R = App.regras;
     const s = this.s;
-    const time = D.time(timeId);
-    const adversario = D.time(timeId === this.jogo.casaId ? this.jogo.foraId : this.jogo.casaId);
+    const time = R.timeNoJogo(this.jogo, timeId);
+    const adversario = R.timeNoJogo(this.jogo, timeId === this.jogo.casaId ? this.jogo.foraId : this.jogo.casaId);
 
     if (s.fimTempoNormal && tipo !== 'falta' && tipo !== 'amarelo' && tipo !== 'vermelho') {
       U.toast('O tempo normal acabou. Para pênaltis use o quadro da disputa.', 'aviso');
@@ -563,7 +662,7 @@ App.telas.sumula = {
     const U = App.util;
     const R = App.regras;
     const cfg = this.cfg();
-    const time = App.dados.time(ev.timeId);
+    const time = R.timeNoJogo(this.jogo, ev.timeId);
     const jaExpulsos = R.expulsos(this.jogo);
     this.adicionarEvento(ev);
 
@@ -611,7 +710,7 @@ App.telas.sumula = {
     const D = App.dados;
     const ev = this.s.eventos.find((e) => e.id === evId);
     if (!ev) return;
-    const time = D.time(ev.timeId);
+    const time = App.regras.timeNoJogo(this.jogo, ev.timeId);
     const opcoes = (sel, semTexto) => `<option value="">${semTexto}</option>` +
       time.jogadores.map((p) => `<option value="${p.id}" ${sel === p.id ? 'selected' : ''}>${p.numero} · ${U.esc(p.nome)}</option>`).join('');
 
@@ -659,7 +758,7 @@ App.telas.sumula = {
      ======================================================= */
   novoPenalti(timeId, convertido) {
     const U = App.util;
-    const time = App.dados.time(timeId);
+    const time = App.regras.timeNoJogo(this.jogo, timeId);
     U.modal({
       titulo: `${convertido ? '✅ Gol' : '❌ Perdeu'} · ${time.nome}`,
       html: `<p style="margin:0 0 8px"><b>Quem cobrou?</b></p>${this.gradeJogadores(time, { textoSem: 'Não identificado' })}`,

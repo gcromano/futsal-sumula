@@ -61,6 +61,11 @@ App.telas.inicio = {
           </div>` : ''}
         </div>`;
     } else {
+      // Mais de um interclasse: calendário geral com os jogos de todos
+      if (camps.filter((c) => D.ehInterclasse(c)).length > 1) {
+        html += `<a class="cartao cartao-link" href="#/geral"><div class="linha-entre"><h2 style="margin:0">📅 Calendário geral</h2><span class="suave">›</span></div>
+          <p class="suave" style="margin:4px 0 0">Jogos de ${camps.filter((c) => D.ehInterclasse(c)).map((c) => U.esc(c.nome)).join(' + ')} juntos, por dia e horário.</p></a>`;
+      }
       html += camps.map((c) => {
         const jogos = D.db.jogos.filter((j) => j.campeonatoId === c.id && !j.bye);
         const feitos = jogos.filter((j) => j.status === 'encerrado').length;

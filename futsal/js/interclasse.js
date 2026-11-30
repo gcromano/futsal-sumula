@@ -14,6 +14,14 @@
    (time.turmaId aponta para a turma). Por isso tudo o que já existe
    (tabela, súmula, classificação, impressão) funciona igual.
 
+   TIME A e TIME B: numa modalidade, a turma pode ter 2 times
+   (modalidade.turmasB = [turmaIds]). O 2º time tem id "<cat>-<turma>-B"
+   e equipe 'B'; o 1º passa a se chamar "<turma> (A)". Os dois usam o
+   elenco da turma (a escalação de cada jogo diz quem joga) e as
+   medalhas dos dois somam para a turma.
+   O pódio guarda ids de TIME (ou de turma, nos pódios antigos):
+   App.inter.turmaDe() resolve qualquer um dos dois para a turma.
+
    ELENCO: fica na turma (camp.turmas[].jogadores = [{ id, numero, nome, posicao }])
    e é copiado para o "time" da turma em cada modalidade (mesmos ids),
    assim todas as súmulas usam a mesma lista.
@@ -101,13 +109,26 @@ App.inter = {
     App.dados.salvar();
   },
 
+  /** Nome do time da turma na modalidade: "Brasil-6A", "Brasil-6A (A)" ou "Brasil-6A (B)". */
+  nomeEquipe(turma, equipe) {
+    return equipe ? `${turma.nome} (${equipe})` : turma.nome;
+  },
+
+  /** Turma de um id do pódio (id de turma ou de time). */
+  turmaDe(camp, id) {
+    if (!id) return null;
+    if ((camp.turmas || []).some((t) => t.id === id)) return id;
+    const time = App.dados.time(id);
+    return time && time.turmaId ? time.turmaId : null;
+  },
+
   /** Muda nome/cor da turma e atualiza os "times" dela em todas as modalidades. */
   editarTurma(camp, turmaId, dados) {
     const t = camp.turmas.find((x) => x.id === turmaId);
     if (!t) return;
     Object.assign(t, dados);
     App.dados.db.times.filter((x) => x.campeonatoId === camp.id && x.turmaId === turmaId)
-      .forEach((x) => { x.nome = t.nome; x.cor = t.cor; if (t.bandeira) x.bandeira = t.bandeira; });
+      .forEach((x) => { x.nome = this.nomeEquipe(t, x.equipe); x.cor = t.cor; if (t.bandeira) x.bandeira = t.bandeira; });
     App.dados.salvar();
   },
 
@@ -129,7 +150,8 @@ App.inter = {
     camp.categorias.forEach((cat) => {
       cat.turmaIds = (cat.turmaIds || []).filter((id) => id !== turmaId);
       const p = cat.podio;
-      if (p && (p.ouro === turmaId || p.prata === turmaId || (p.bronze || []).includes(turmaId))) cat.podio = null;
+      if (p && [p.ouro, p.prata, ...(p.bronze || [])].some((id) => this.turmaDe(camp, id) === turmaId)) cat.podio = null;
+      cat.turmasB = (cat.turmasB || []).filter((id) => id !== turmaId);
     });
     D.salvar();
   },
@@ -161,31 +183,50 @@ App.inter = {
    * Cria o "time" de quem entrou; tira quem saiu (se não tiver jogos).
    * Devolve a lista de turmas que não puderam sair por já terem jogos.
    */
-  definirParticipantes(camp, cat, turmaIds) {
+  definirParticipantes(camp, cat, turmaIds, turmaIdsB = null) {
     const D = App.dados;
     const presos = [];
     const quer = new Set(turmaIds);
+    const querB = new Set((turmaIdsB === null ? (cat.turmasB || []) : turmaIdsB).filter((id) => quer.has(id)));
+    const temJogo = (time) => D.db.jogos.some((j) => j.categoriaId === cat.id && (j.casaId === time.id || j.foraId === time.id));
     const timesAtuais = D.db.times.filter((t) => t.categoriaId === cat.id && t.turmaId);
     for (const time of timesAtuais) {
-      if (quer.has(time.turmaId)) continue;
-      const temJogo = D.db.jogos.some((j) => j.categoriaId === cat.id && (j.casaId === time.id || j.foraId === time.id));
-      if (temJogo) { presos.push(time.turmaId); quer.add(time.turmaId); continue; }
+      const fica = time.equipe === 'B' ? querB.has(time.turmaId) : quer.has(time.turmaId);
+      if (fica) continue;
+      if (temJogo(time)) {
+        presos.push(time.turmaId);
+        quer.add(time.turmaId);
+        if (time.equipe === 'B') querB.add(time.turmaId);
+        continue;
+      }
       D.db.times = D.db.times.filter((t) => t !== time);
     }
-    for (const turmaId of quer) {
-      if (timesAtuais.some((t) => t.turmaId === turmaId)) continue;
-      const turma = (camp.turmas || []).find((t) => t.id === turmaId);
-      if (!turma) continue;
+    const restantes = D.db.times.filter((t) => t.categoriaId === cat.id && t.turmaId);
+    const criar = (turma, equipe) => {
       D.db.times.push({
-        id: `${cat.id}-${turmaId}`, campeonatoId: camp.id, categoriaId: cat.id, turmaId,
-        nome: turma.nome, cor: turma.cor || '#1f6fd1', escudo: '', bandeira: turma.bandeira || '',
+        id: equipe === 'B' ? `${cat.id}-${turma.id}-B` : `${cat.id}-${turma.id}`,
+        campeonatoId: camp.id, categoriaId: cat.id, turmaId: turma.id,
+        ...(equipe === 'B' ? { equipe: 'B' } : {}),
+        nome: this.nomeEquipe(turma, equipe), cor: turma.cor || '#1f6fd1', escudo: '', bandeira: turma.bandeira || '',
         tecnico: '', responsavel: '', telefone: '', sorteio: Math.random(), jogadores: [],
       });
+    };
+    for (const turmaId of quer) {
+      const turma = (camp.turmas || []).find((t) => t.id === turmaId);
+      if (!turma) continue;
+      const doisTimes = querB.has(turmaId);
+      let principal = restantes.find((t) => t.turmaId === turmaId && t.equipe !== 'B');
+      if (!principal) { criar(turma, doisTimes ? 'A' : ''); principal = D.db.times[D.db.times.length - 1]; }
+      // Com time B, o principal vira "A"; sem time B, volta ao nome da turma
+      if (doisTimes) principal.equipe = 'A'; else delete principal.equipe;
+      principal.nome = this.nomeEquipe(turma, principal.equipe);
+      if (doisTimes && !restantes.some((t) => t.turmaId === turmaId && t.equipe === 'B')) criar(turma, 'B');
       this.sincronizarElenco(camp, turmaId);
     }
     cat.turmaIds = [...quer];
+    cat.turmasB = [...querB];
     D.salvar();
-    return presos;
+    return [...new Set(presos)];
   },
 
   /* ---------- Pódio ---------- */
@@ -195,7 +236,8 @@ App.inter = {
     const bronze = (podio.bronze || []).filter(Boolean);
     const usados = [podio.ouro, podio.prata, ...bronze].filter(Boolean);
     if (!podio.ouro) throw new Error('Escolha pelo menos o ouro.');
-    if (new Set(usados).size !== usados.length) throw new Error('A mesma turma não pode ter duas medalhas na mesma modalidade.');
+    // A mesma TURMA pode ter 2 medalhas (time A e time B); o mesmo TIME não.
+    if (new Set(usados).size !== usados.length) throw new Error('O mesmo time não pode ter duas medalhas na mesma modalidade.');
     cat.podio = { ouro: podio.ouro, prata: podio.prata || null, bronze, confirmado: true, manual: !!manual };
     App.dados.salvar();
   },

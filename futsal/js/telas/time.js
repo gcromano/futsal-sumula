@@ -122,8 +122,7 @@ App.telas.time = {
           acao: () => {
             const d = U.lerForm(document.getElementById('form-jog'));
             if (d.numero === null || !d.nome) { U.toast('Preencha camisa e nome', 'erro'); return false; }
-            const repetido = time.jogadores.find((x) => Number(x.numero) === d.numero && x !== jogador);
-            if (repetido) { U.toast(`A camisa ${d.numero} já é de ${repetido.nome}`, 'erro'); return false; }
+            // Camisa repetida é permitida (ex.: time A e time B da mesma turma)
             if (jogador) Object.assign(jogador, d);
             else time.jogadores.push({ id: U.id(), ...d });
             time.jogadores.sort((a, b) => a.numero - b.numero);
@@ -151,8 +150,10 @@ App.telas.time = {
   lerElenco(texto, time) {
     const novos = [];      // { linha, numero, nome, nascimento, posicao }
     const problemas = [];  // { linha, texto, motivo }
-    const usados = new Map((time.jogadores || []).map((p) => [Number(p.numero), p.nome]));
-    const doTexto = new Map(); // número → linha onde apareceu primeiro no texto
+    // Camisa repetida é permitida. Só fica de fora o MESMO jogador (mesmo número e mesmo nome).
+    const chave = (numero, nome) => `${Number(numero)}|${App.tabela.normalizar(nome)}`;
+    const usados = new Set((time.jogadores || []).map((p) => chave(p.numero, p.nome)));
+    const doTexto = new Map(); // número+nome → linha onde apareceu primeiro no texto
 
     texto.split(/\r?\n/).forEach((bruta, i) => {
       const linha = bruta.trim().replace(/^[•*·]\s*/, '');
@@ -188,15 +189,16 @@ App.telas.time = {
       nome = nome.replace(/\s+/g, ' ').trim();
       if (!/\p{L}/u.test(nome)) { problemas.push({ linha: n, texto: linha, motivo: 'Faltou o nome.' }); return; }
 
-      if (usados.has(numero)) {
-        problemas.push({ linha: n, texto: linha, motivo: `Camisa ${numero} já é de ${usados.get(numero)} no elenco.` });
+      const k = chave(numero, nome);
+      if (usados.has(k)) {
+        problemas.push({ linha: n, texto: linha, motivo: `${numero} - ${nome} já está no elenco.` });
         return;
       }
-      if (doTexto.has(numero)) {
-        problemas.push({ linha: n, texto: linha, motivo: `Camisa ${numero} repetida (já está na linha ${doTexto.get(numero)}).` });
+      if (doTexto.has(k)) {
+        problemas.push({ linha: n, texto: linha, motivo: `Repetido (igual à linha ${doTexto.get(k)}).` });
         return;
       }
-      doTexto.set(numero, n);
+      doTexto.set(k, n);
       novos.push({ linha: n, numero, nome, nascimento, posicao });
     });
     return { novos, problemas };

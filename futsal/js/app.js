@@ -25,6 +25,7 @@ App.rotas = [
   [/^#\/backup$/, () => App.telas.backup.render()],
   [/^#\/inter\/([^/]+)(?:\/([^/]+))?$/, (m) => App.telas.interclasse.render(m[1], m[2])],
   [/^#\/turma\/([^/]+)\/([^/]+)$/, (m) => App.telas.interclasse.renderTurma(m[1], m[2])],
+  [/^#\/geral$/, () => App.telas.interclasse.renderGeral()],
 ];
 
 /** Função de "limpeza" da tela atual (ex.: parar o cronômetro da súmula). */

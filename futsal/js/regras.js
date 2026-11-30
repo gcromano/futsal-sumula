@@ -541,6 +541,21 @@ App.regras = {
     return jogos.length > 0 && jogos.every((j) => j.status === 'encerrado');
   },
 
+  /**
+   * Time como aparece NESTE jogo: só com os jogadores escalados.
+   * jogo.escalacao = { casa: [jogadorIds] | null, fora: [...] | null }
+   * (null ou vazio = elenco todo). Devolve uma cópia; o time original não muda.
+   */
+  timeNoJogo(jogo, timeId) {
+    const time = App.dados.time(timeId);
+    if (!time || !jogo || !jogo.escalacao) return time;
+    const lado = timeId === jogo.casaId ? 'casa' : timeId === jogo.foraId ? 'fora' : null;
+    const ids = lado && jogo.escalacao[lado];
+    if (!Array.isArray(ids) || !ids.length) return time;
+    const ok = new Set(ids);
+    return Object.assign({}, time, { jogadores: (time.jogadores || []).filter((p) => ok.has(p.id)) });
+  },
+
   /** Turma de um time da modalidade (time.turmaId) */
   turmaDoTime(timeId) {
     const t = App.dados.time(timeId);
@@ -559,7 +574,9 @@ App.regras = {
     const { cat } = D.categoria(catId);
     if (!cat || !this.modalidadeConcluida(catId)) return null;
     const jogos = D.jogosDaCategoria(catId);
-    const turma = (timeId) => this.turmaDoTime(timeId);
+    // O pódio guarda o TIME (time A e time B da mesma turma são medalhas diferentes);
+    // o quadro de medalhas soma para a turma (App.inter.turmaDe).
+    const turma = (timeId) => (timeId && this.turmaDoTime(timeId) ? timeId : null);
     const final = jogos.find((j) => j.fase === 'mata' && j.rodadaNome === 'Final');
     if (final) {
       const ouro = turma(this.vencedor(final));
@@ -583,8 +600,8 @@ App.regras = {
     const pts = Object.assign({ ouro: 3, prata: 2, bronze: 1 }, med.pontos || {});
     const linhas = {};
     (camp.turmas || []).forEach((t) => { linhas[t.id] = { turma: t, o: 0, p: 0, b: 0, modalidades: [] }; });
-    const somar = (turmaId, tipo, cat) => {
-      const l = linhas[turmaId];
+    const somar = (id, tipo, cat) => {
+      const l = linhas[App.inter.turmaDe(camp, id)];
       if (!l) return;
       l[tipo]++;
       l.modalidades.push({ cat, medalha: { o: 'ouro', p: 'prata', b: 'bronze' }[tipo] });

@@ -50,10 +50,12 @@ App.telas.interclasse = {
     return null;
   },
 
-  /** Nome de uma turma (ou '—'). */
+  /** Nome de uma turma ou de um time (pódio guarda o time: "Brasil-6A B"). Ou '—'. */
   nomeTurma(camp, turmaId) {
     const t = (camp.turmas || []).find((x) => x.id === turmaId);
-    return t ? t.nome : '—';
+    if (t) return t.nome;
+    const time = turmaId ? App.dados.time(turmaId) : null;
+    return time ? time.nome : '—';
   },
 
   bolinhaTurma(t) {
@@ -514,8 +516,10 @@ App.telas.interclasse = {
       <p style="font-size:1.15rem;margin:4px 0">🥇 <b>${nome(p.ouro)}</b></p>
       ${p.prata ? `<p style="font-size:1.1rem;margin:4px 0">🥈 ${nome(p.prata)}</p>` : ''}
       ${(p.bronze || []).map((b) => `<p style="font-size:1.05rem;margin:4px 0">🥉 ${nome(b)}</p>`).join('')}`;
-    const participantes = camp.turmas.filter((t) => (cat.turmaIds || []).includes(t.id));
-    const sel = (nomeCampo, valor) => `<select name="${nomeCampo}"><option value="">—</option>${participantes.map((t) => `<option value="${t.id}" ${valor === t.id ? 'selected' : ''}>${U.esc(t.nome)}</option>`).join('')}</select>`;
+    // Opções = times da modalidade (com time A e B, a mesma turma aparece duas vezes)
+    const participantes = App.dados.timesDaCategoria(cat.id).filter((t) => t.turmaId);
+    const casa = (valor, t) => valor === t.id || (valor === t.turmaId && t.equipe !== 'B');
+    const sel = (nomeCampo, valor) => `<select name="${nomeCampo}"><option value="">—</option>${participantes.map((t) => `<option value="${t.id}" ${valor && casa(valor, t) ? 'selected' : ''}>${U.esc(t.nome)}</option>`).join('')}</select>`;
     const base = atual || sugerido || {};
     const bronzes = base.bronze || [];
 
@@ -568,19 +572,21 @@ App.telas.interclasse = {
     area.innerHTML = `
       <div class="cartao"><h2>Turmas nesta modalidade (${times.length})</h2>
         <ul class="lista">${times.map((t) => `<li><a class="item" href="#/turma/${camp.id}/${t.turmaId}">${U.escudo(t)} <span class="cresce"><b>${U.esc(t.nome)}</b><br><span class="suave">${(t.jogadores || []).length} jogador(es) no elenco</span></span><span class="suave">›</span></a></li>`).join('') || '<li class="vazio">Nenhuma.</li>'}</ul>
-        <p class="suave">O elenco é o mesmo da turma em todas as modalidades: toque na turma para cadastrar ou colar os jogadores.</p>
+        <p class="suave">O elenco é o mesmo da turma em todas as modalidades: toque na turma para cadastrar ou colar os jogadores. Em cada jogo, a escalação diz quem joga.</p>
       </div>
       ${pode ? `<form id="form-part" class="cartao so-admin"><h2>Escolher turmas</h2>
-        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:4px">
-          ${camp.turmas.map((t) => `<label class="check" style="margin:0"><input type="checkbox" name="t-${t.id}" ${(cat.turmaIds || []).includes(t.id) ? 'checked' : ''}> ${U.esc(t.nome)}</label>`).join('')}
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 10px">
+          ${camp.turmas.map((t) => `<div class="linha" style="gap:8px;flex-wrap:nowrap"><label class="check" style="margin:0"><input type="checkbox" name="t-${t.id}" ${(cat.turmaIds || []).includes(t.id) ? 'checked' : ''}> ${U.esc(t.nome)}</label>
+            <label class="check suave" style="margin:0;white-space:nowrap" title="A turma terá time A e time B nesta modalidade"><input type="checkbox" name="b-${t.id}" ${(cat.turmasB || []).includes(t.id) ? 'checked' : ''}> + time B</label></div>`).join('')}
         </div>
-        <p class="suave">Turma que já tem jogo nesta modalidade não pode sair.</p>
+        <p class="suave">Marque “+ time B” quando a turma tiver dois times nesta modalidade (viram “Turma (A)” e “Turma (B)”; os dois podem ganhar medalha, e as medalhas somam para a turma). Time que já tem jogo nesta modalidade não pode sair.</p>
         <button class="btn btn-primario" type="submit">💾 Salvar participantes</button></form>` : ''}`;
     const f = document.getElementById('form-part');
     if (f) f.onsubmit = (e) => {
       e.preventDefault();
       const ids = camp.turmas.filter((t) => f['t-' + t.id].checked).map((t) => t.id);
-      const presos = App.inter.definirParticipantes(camp, cat, ids);
+      const idsB = camp.turmas.filter((t) => f['t-' + t.id].checked && f['b-' + t.id].checked).map((t) => t.id);
+      const presos = App.inter.definirParticipantes(camp, cat, ids, idsB);
       U.toast(presos.length ? `Salvo. Não saíram (já têm jogos): ${presos.map((id) => this.nomeTurma(camp, id)).join(', ')}` : 'Participantes salvos!', presos.length ? 'aviso' : 'ok', 4500);
       App.render();
     };
@@ -689,6 +695,51 @@ App.telas.interclasse = {
   /* =======================================================
      PÁGINA DA TURMA
      ======================================================= */
+  /* =======================================================
+     CALENDÁRIO GERAL: todos os interclasses juntos (#/geral)
+     ======================================================= */
+  geral: { dia: null, camp: '', esporte: '' },
+
+  renderGeral() {
+    const D = App.dados;
+    const U = App.util;
+    App.titulo('📅 Calendário geral', '#/');
+    App.leitura(true);
+    const camps = D.db.campeonatos.filter((c) => D.ehInterclasse(c));
+    if (!camps.length) { App.main().innerHTML = '<div class="cartao vazio">Nenhum interclasse ainda.</div>'; return; }
+    const g = this.geral;
+    const ids = new Set(camps.map((c) => c.id));
+    const todos = D.db.jogos.filter((j) => ids.has(j.campeonatoId) && !j.bye);
+    const dias = [...new Set(todos.filter((j) => j.data).map((j) => j.data))].sort();
+    const hoje = App.inter.hoje();
+    if (!g.dia || !dias.includes(g.dia)) g.dia = dias.includes(hoje) ? hoje : (dias.find((d) => d >= hoje) || dias[dias.length - 1] || hoje);
+    const info = (j) => D.categoria(j.categoriaId);
+    const esportes = [...new Set(todos.map((j) => D.esporteDe(info(j).cat)))];
+    const filtrados = todos
+      .filter((j) => j.data === g.dia)
+      .filter((j) => !g.camp || j.campeonatoId === g.camp)
+      .filter((j) => !g.esporte || D.esporteDe(info(j).cat) === g.esporte)
+      .sort((a, b) => (a.hora || '99:99').localeCompare(b.hora || '99:99') || (a.quadra || '').localeCompare(b.quadra || ''));
+    const chip = (ativo, attr, valor, texto) => `<button type="button" class="btn btn-pequeno ${ativo ? 'btn-primario' : ''}" style="flex:0 0 auto;width:auto;min-width:0" ${attr}="${U.esc(valor)}">${texto}</button>`;
+    const nomeCurto = (c) => U.esc(c.nome.replace(/^Ol[ií]mp[ií]adas?\s*\d{4}\s*/i, '') || c.nome);
+    App.main().innerHTML = `
+      <div class="cartao">
+        <p class="suave" style="margin:0 0 6px">Jogos de ${camps.map((c) => `<a href="#/inter/${c.id}">${U.esc(c.nome)}</a>`).join(' + ')}, juntos por dia e horário.</p>
+        <div class="grupo-botoes" style="flex-wrap:wrap">${dias.map((d) => chip(d === g.dia, 'data-dia', d, `${d === hoje ? 'Hoje · ' : ''}${U.dataCurta(d)}`)).join('')}</div>
+        ${camps.length > 1 ? `<div class="grupo-botoes" style="flex-wrap:wrap;margin-top:6px">${chip(!g.camp, 'data-camp', '', 'Todos')}${camps.map((c) => chip(g.camp === c.id, 'data-camp', c.id, nomeCurto(c))).join('')}</div>` : ''}
+        ${esportes.length > 1 ? `<div class="grupo-botoes" style="flex-wrap:wrap;margin-top:6px">${chip(!g.esporte, 'data-esp', '', 'Todos os esportes')}${esportes.map((e) => { const E = D.ESPORTES[e] || { nome: e, emoji: '' }; return chip(g.esporte === e, 'data-esp', e, `${E.emoji} ${U.esc(E.nome)}`); }).join('')}</div>` : ''}
+      </div>
+      <div id="lista-geral">${filtrados.length ? filtrados.map((j) => {
+        const { camp, cat } = info(j);
+        return `<p class="suave" style="margin:10px 4px 2px"><b>${j.hora || '--:--'}</b> · ${nomeCurto(camp)} · ${U.esc(cat.emoji || '')} ${U.esc(cat.nome)}</p>${App.telas.campeonato.cartaoJogo(j, null)}`;
+      }).join('') : `<div class="cartao vazio">Nenhum jogo em ${U.dataBR(g.dia)}${g.camp || g.esporte ? ' com esse filtro' : ''}.</div>`}</div>`;
+    const main = App.main();
+    main.querySelectorAll('[data-dia]').forEach((b) => { b.onclick = () => { g.dia = b.dataset.dia; App.render(); }; });
+    main.querySelectorAll('[data-camp]').forEach((b) => { b.onclick = () => { g.camp = b.dataset.camp; App.render(); }; });
+    main.querySelectorAll('[data-esp]').forEach((b) => { b.onclick = () => { g.esporte = b.dataset.esp; App.render(); }; });
+    App.telas.campeonato.ligarCartoes(document.getElementById('lista-geral'));
+  },
+
   renderTurma(campId, turmaId) {
     const D = App.dados;
     const U = App.util;
@@ -758,8 +809,7 @@ App.telas.interclasse = {
           acao: () => {
             const d = U.lerForm(document.getElementById('el-form'));
             if (d.numero === null || !d.nome) { U.toast('Preencha número e nome.', 'erro'); return false; }
-            const repetido = elenco.find((p) => Number(p.numero) === d.numero && p !== jogador);
-            if (repetido) { U.toast(`O número ${d.numero} já é de ${repetido.nome}.`, 'erro'); return false; }
+            // Número repetido é permitido (a escalação de cada jogo diz quem joga)
             const lista = jogador
               ? elenco.map((p) => (p === jogador ? Object.assign({}, p, { numero: d.numero, nome: d.nome, posicao: d.posicao }) : p))
               : [...elenco, { id: U.id(), numero: d.numero, nome: d.nome, posicao: d.posicao }];

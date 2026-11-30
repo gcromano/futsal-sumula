@@ -84,8 +84,8 @@ App.telas.relatorios = {
     const U = App.util;
     const R = App.regras;
     const { camp, cat } = D.categoria(jogo.categoriaId);
-    const casa = D.time(jogo.casaId);
-    const fora = D.time(jogo.foraId);
+    const casa = R.timeNoJogo(jogo, jogo.casaId);
+    const fora = R.timeNoJogo(jogo, jogo.foraId);
     if (!casa || !fora) return '<p>Jogo sem times definidos.</p>';
     const s = jogo.sumula || R.novaSumula(jogo);
     const p = R.placar(jogo);

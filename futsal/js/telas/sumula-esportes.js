@@ -67,7 +67,7 @@ App.sumulaEsporte = {
     const pode = App.podeEditar(camp);
     return {
       jogo, s, cat, cfg, camp, mod, est, pode,
-      casa: D.time(jogo.casaId), fora: D.time(jogo.foraId),
+      casa: App.regras.timeNoJogo(jogo, jogo.casaId), fora: App.regras.timeNoJogo(jogo, jogo.foraId),
       travada: jogo.status === 'encerrado' || !pode,
       time(lado) { return lado === 'casa' ? this.casa : this.fora; },
     };
